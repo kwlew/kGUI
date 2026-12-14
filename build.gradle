@@ -1,0 +1,33 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+group = 'dev.kwlew'
+version = '0.2.0'
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+def paper = "io.papermc.paper:paper-api:${findProperty('paperVersion') ?: '1.17.1-R0.1-SNAPSHOT'}"
+dependencies {
+    compileOnly paper
+    testImplementation paper
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
+}
+
+java { withSourcesJar() }
+tasks.withType(JavaCompile).configureEach {
+    options.release = 16
+    options.encoding = 'UTF-8'
+}
+test { useJUnitPlatform() }
+publishing {
+    publications {
+        library(MavenPublication) { from components.java }
+    }
+}
+
