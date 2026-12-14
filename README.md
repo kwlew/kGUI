@@ -1,129 +1,223 @@
 # kGUI
 
-Embed read-only chest menus in a Java Paper plugin. One listener handles every menu owned by the host plugin. There is no separate installation, command, configuration file, polling task or runtime dependency beyond the server API.
+[![Maven Central](https://img.shields.io/maven-central/v/dev.kwlew/kgui?label=Maven%20Central&color=2563eb)](https://central.sonatype.com/artifact/dev.kwlew/kgui)
+[![Javadoc](https://img.shields.io/badge/Javadoc-1.0.0-2563eb)](https://javadoc.io/doc/dev.kwlew/kgui/1.0.0)
+[![License](https://img.shields.io/badge/license-MIT-16803c)](LICENSE)
 
-## Add kGUI to a plugin
+**Chest menus for Paper plugins.** Build a menu once and open it for multiple players. Each player gets their own inventory, page, and click handlers. Bundle kGUI inside your plugin so server owners only install one JAR.
 
-Build with JDK 25 and `./gradlew clean build publishToMavenLocal`. This produces `build/libs/kgui-0.2.0.jar` and matching sources and Javadoc JARs, and publishes `dev.kwlew:kgui:0.2.0` to your local Maven repository. Keep Paper API compile-only in your host project.
+- Arrange buttons by slot number or draw the inventory with nine-character rows.
+- Build buttons for the visible page on demand, even when the list has thousands of entries.
+- Refresh a single slot or the whole menu. kGUI skips unchanged inventory writes.
+- Handle clicks without writing inventory listeners. One listener serves all menus in your plugin.
 
-**Gradle with Shadow** (Groovy)
+[Installation](#installation) · [First menu](#first-menu) · [Pagination](#pagination) · [API guide](#api-guide) · [Compatibility](#compatibility)
+
+## Installation
+
+Add **`dev.kwlew:kgui:1.0.0`** from Maven Central. Keep your Paper API dependency `compileOnly` in Gradle or `provided` in Maven. kGUI uses the Adventure classes supplied by Paper.
+
+The Gradle examples assume your project already applies [Shadow](https://gradleup.com/shadow/). Replace `com.example.myplugin` with your plugin's package to isolate your copy of kGUI.
+
+### Gradle Kotlin DSL
+
+```kotlin
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("dev.kwlew:kgui:1.0.0")
+}
+
+tasks.shadowJar {
+    relocate("dev.kwlew.kgui", "com.example.myplugin.internal.kgui")
+}
+```
+
+<details>
+<summary>Gradle Groovy DSL</summary>
 
 ```groovy
-repositories { mavenLocal() }
-dependencies { implementation 'dev.kwlew:kgui:0.2.0' }
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'dev.kwlew:kgui:1.0.0'
+}
+
 shadowJar {
     relocate 'dev.kwlew.kgui', 'com.example.myplugin.internal.kgui'
 }
 ```
 
-Use your own package in the relocation and deploy the shaded host JAR. For a file dependency, replace the implementation line with `implementation files('libs/kgui-0.2.0.jar')`. If using the standard Gradle jar task without Shadow, add the following alongside the file dependency.
+</details>
 
-```groovy
-tasks.named('jar') {
-    from(zipTree('libs/kgui-0.2.0.jar')) {
-        include 'dev/kwlew/kgui/**', 'META-INF/LICENSE'
-        rename 'LICENSE', 'LICENSE-kgui'
-    }
-}
-```
+<details>
+<summary>Maven</summary>
 
-**Maven** — include this dependency in your host's Maven Shade build. Relocate `dev.kwlew.kgui` into your plugin's private package to isolate different versions.
+Add this to `<dependencies>`.
 
 ```xml
 <dependency>
     <groupId>dev.kwlew</groupId>
     <artifactId>kgui</artifactId>
-    <version>0.2.0</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 
+Add this relocation inside the `<configuration>` of your [Maven Shade Plugin](https://maven.apache.org/plugins/maven-shade-plugin/) execution.
+
+```xml
+<relocations>
+    <relocation>
+        <pattern>dev.kwlew.kgui</pattern>
+        <shadedPattern>com.example.myplugin.internal.kgui</shadedPattern>
+    </relocation>
+</relocations>
+```
+
+</details>
+
+Build with `./gradlew shadowJar` or `mvn package` and deploy the **shaded plugin JAR**. Keep the original `dev.kwlew.kgui` imports in your Java code. No kGUI entry is needed in `plugin.yml`.
+
 ## First menu
 
-Use these members in your existing JavaPlugin. Call `showMenu(player)` from your command or interaction handler. Import `dev.kwlew.kgui.*`, `org.bukkit.Material`, `org.bukkit.entity.Player` and `static net.kyori.adventure.text.Component.text`.
+This example adds a `/menu` command to a Paper plugin. The compass shows the viewer's coordinates. Clicking it refreshes just that slot, and the barrier closes the menu.
 
 ```java
-private KGui gui;
-private Menu menu;
+package com.example.myplugin;
 
-@Override public void onEnable() {
-    gui = new KGui(this);
-    menu = Menu.chest(text("Welcome"), 3)
-            .slot(13, Button.dynamic(s -> Items.named(Material.BOOK,
-                    text("Hello, " + s.player().getName()), text("Click to say hi")))
-                    .onClick(c -> c.player().sendMessage(text("Hi!"))))
-            .slot(22, Button.close(Items.named(Material.BARRIER, text("Close"))))
-            .border(Button.of(Items.named(Material.GRAY_STAINED_GLASS_PANE, text(" "))))
-            .build();
-}
+import dev.kwlew.kgui.Button;
+import dev.kwlew.kgui.Items;
+import dev.kwlew.kgui.KGui;
+import dev.kwlew.kgui.Menu;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 
-private void showMenu(Player player) {
-    gui.open(player, menu);
-}
+import static net.kyori.adventure.text.Component.text;
 
-@Override public void onDisable() {
-    if (gui != null) gui.close();
+public final class MyPlugin extends JavaPlugin {
+    private KGui gui;
+
+    @Override
+    public void onEnable() {
+        gui = new KGui(this);
+
+        Button compass = Button.dynamic(session -> {
+            var pos = session.player().getLocation();
+            String xyz = pos.getBlockX() + ", " + pos.getBlockY() + ", " + pos.getBlockZ();
+            return Items.named(Material.COMPASS, text(xyz), text("Click to refresh"));
+        }).onClick(click -> click.refresh());
+
+        Menu menu = Menu.chest(text("Your location"), 3)
+                .slot(13, compass)
+                .slot(22, Button.close(Items.named(Material.BARRIER, text("Close"))))
+                .border(Button.of(Items.named(Material.GRAY_STAINED_GLASS_PANE, text(" "))))
+                .build();
+
+        getCommand("menu").setExecutor((sender, command, label, args) -> {
+            if (sender instanceof Player player) gui.open(player, menu);
+            return true;
+        });
+    }
+
+    @Override
+    public void onDisable() {
+        if (gui != null) gui.close();
+    }
 }
 ```
 
-Create one KGui per plugin and reuse built menus. The listener also cleans up on plugin disable. All API calls, renderers and handlers run on the server thread. Each successful open has a separate Session. An offline player or cancelled open returns an empty Optional.
+Register the command in your plugin's `src/main/resources/plugin.yml`. If you already have a plugin descriptor, merge the `menu` entry into its `commands` section.
 
-## Large lists and per-player results
+```yaml
+name: MyPlugin
+version: '1.0.0'
+main: com.example.myplugin.MyPlugin
+api-version: '1.17'
+commands:
+  menu:
+    description: Show your current coordinates
+```
 
-Build a layout once and supply a different list for each player. This example uses a snapshot of an in-memory list. The indexed factory builds up to seven buttons per page regardless of the total entry count.
+## Pagination
+
+A layout can double as a reusable template. Here each `*` holds one name, `.` leaves a slot empty, and the other symbols map to controls. The arrows hide automatically at the first and last pages.
 
 ```java
 private Menu directoryLayout() {
-    return Menu.layout(text("Directory"), ".*******.", "<...x...>")
+    return Menu.layout(text("Directory"),
+                    ".*******.",
+                    ".*******.",
+                    "<...x...>")
             .bind('<', Button.previous(Items.named(Material.ARROW, text("Previous"))))
             .bind('>', Button.next(Items.named(Material.ARROW, text("Next"))))
             .bind('x', Button.close(Items.named(Material.BARRIER, text("Close"))))
             .build();
 }
+```
 
+Add these methods to the plugin above. Build the layout once in `onEnable()` and pass it to `showDirectory` with each player's results.
+
+```java
 private void showDirectory(Player player, Menu layout, java.util.List<String> results) {
     var names = java.util.List.copyOf(results);
-    gui.open(player, layout.withContent(names.size(), index -> {
+    Menu directory = layout.withContent(names.size(), index -> {
         String name = names.get(index);
         return Button.of(Items.named(Material.PAPER, text(name)))
-                .onClick(c -> c.player().sendMessage(text("Selected " + name)));
-    }));
+                .onClick(click -> click.player().sendMessage(text("Selected " + name)));
+    });
+    gui.open(player, directory);
 }
 ```
 
-Load data outside the renderer. When asynchronous work finishes, switch to the server thread and check the original session's `isOpen()` before calling `session.content(size, factory)`. The session keeps its page if possible and clamps to the last page when results shrink. Other viewers retain their original lists. Prebuilt buttons can use `content(collection)` or `withContent(collection)`.
+The list snapshot copies the names once. Opening the menu creates at most **14 buttons** for the visible entries. The indexed factory runs again when those entries refresh, so keep database and network calls outside it.
 
-## API notes
+To update an open menu, call `session.content(size, factory)` or `session.content(buttons)`. Only that viewer's results change. The session keeps its page when possible and moves to the last available page if the list shrinks.
 
-| Task | API |
+## API guide
+
+A `Menu` describes the layout. A `Session` tracks one player's open view. Create one `KGui` per plugin and use it on the server thread.
+
+| Task | How |
 | --- | --- |
-| Position controls | `Menu.chest(title, rows)` accepts 1–6 rows. Slots start at zero. Place controls and `contentSlots(...)` before `border(button)`. Use `fill(button)` for leftover slots. |
-| Draw a layout | `Menu.layout(title, rows...)` takes nine characters per row. Dots are empty, stars are content in reading order, and other symbols need a binding. |
-| Show or hide items | `Button.of(item)` takes a snapshot. A `Button.dynamic` renderer can return null or air to hide an item and disable its action. Keep renderers free of side effects. |
-| Navigate | `c.open(otherMenu)`, `c.close()`, `c.session().goTo(0)`. Pages start at zero. Navigation arrows hide at the ends. |
-| Update a display | `c.refresh()` targets the clicked slot. Use `session.refresh(slot)` for one slot or `session.refresh()` for dynamic and content slots. Both skip unchanged inventory writes. |
-| Find a viewer | `gui.current(player)` returns an Optional. Avoid mutating the underlying inventory directly because kGUI caches displayed icons. |
-| Clean up | `onClose(session -> ...)` runs synchronously once. Schedule inventory changes from this callback for the next tick. |
-| Support older servers | `Items.material("MACE", Material.IRON_AXE)` resolves a newer material with a fallback. |
+| Place buttons | `Menu.chest(title, rows)` accepts 1–6 rows. Slots start at zero. Place controls and `contentSlots(...)` before `border(button)`. Use `fill(button)` for remaining slots. |
+| Reuse an icon | `Button.of(item)` takes a snapshot. Use `Button.dynamic(session -> ...)` for viewer-specific items. Return `null` or air to hide a button and disable its action. |
+| Find the current view | `gui.current(player)` returns an `Optional<Session>`. So does `gui.open(player, menu)`, which returns empty for an offline player or a cancelled open. |
+| Navigate | Use `click.open(otherMenu)`, `click.close()`, or `click.session().goTo(0)`. Page indices start at zero. |
+| Refresh | `click.refresh()` updates the clicked slot. Use `session.refresh(slot)` for a specific slot or `session.refresh()` for all dynamic and content slots. |
+| Handle closing | `onClose(session -> ...)` runs once during teardown. Schedule any inventory changes from that callback for the next tick. |
+| Use newer materials | `Items.material("MACE", Material.IRON_AXE)` falls back to an item available on older servers. |
 
-While open, both inventories block movement, including drags, shift-clicks and hotbar swaps. Ordinary left and right clicks on visible buttons trigger actions. Inspect `c.type()` and `c.slot()` to distinguish them. Actions run next tick and only one click can be pending per session. Closing, changing pages, replacing content, refreshing the entire menu or refreshing the clicked slot invalidates a pending action. Recheck permissions and balances inside actions.
+### Clicks and inventory safety
 
-## Compatibility and verification
+- While the menu is open, kGUI blocks item movement in both inventories, including drags, shift-clicks, and hotbar swaps. Only ordinary left and right clicks trigger button actions.
+- Actions run on the next tick. Each session accepts one pending click. Closing, changing pages, replacing content, or refreshing the clicked slot cancels that action. Recheck permissions and balances before applying a purchase.
+- After asynchronous work, return to the server thread and check the original session's `isOpen()` before updating it. Keep renderers free of side effects and use the refresh methods so the displayed icons and click actions stay in sync.
 
-The baseline is Paper 1.17.1 with Java 16 bytecode, Adventure and the Bukkit main-thread scheduler. Use the runtime required by your server. Plain Spigot and Folia are outside this target.
+## Compatibility
 
-The library passed API member resolution against Paper 1.17.1, 1.18.2, 1.19.4, 1.20.4, 1.20.6, 1.21.1, 1.21.11, 26.1.2, 26.2 and 26.3. This checks binary references only. Live gameplay remains unverified.
+kGUI targets **Paper 1.17.1 and later** using Adventure and the Bukkit main-thread scheduler. The library uses Java 16 bytecode. Run the Java version required by your server. Plain Spigot and Folia are unsupported.
 
-Run `./gradlew test` for layout and session tests. To repeat the binary check with JDK 25, set `PAPER_CP` to one Paper API JAR and its dependencies, separated by your platform's classpath separator.
+The 1.0.0 JAR passed API linkage checks against Paper 1.17.1, 1.18.2, 1.19.4, 1.20.4, 1.20.6, 1.21.1, 1.21.11, 26.1.2, 26.2, and 26.3. These checks verify binary references. Live gameplay testing remains unverified.
+
+## Building from source
+
+Use JDK 25 and the included Gradle wrapper. The following command runs the tests and creates the library, sources, and Javadoc JARs in `build/libs/`.
 
 ```sh
-java -cp "$PAPER_CP" tools/CheckLinks.java build/libs/kgui-0.2.0.jar
+./gradlew clean build -PreleaseVersion=1.0.0
 ```
 
+To check compatibility with another server version, set `PAPER_CP` to that Paper API JAR and its dependencies, then run the included checker.
 
-## Releasing kGUI
-
-See [PUBLISHING.md](PUBLISHING.md) for Maven Central setup, local GPG signing, tag-based GitHub Actions releases and final approval.
+```sh
+java -cp "$PAPER_CP" tools/CheckLinks.java build/libs/kgui-1.0.0.jar
+```
 
 ## License
 
-kGUI is distributed under the [MIT License](LICENSE). When bundling kGUI in your plugin, include its copyright and permission notice.
+[MIT](LICENSE) © 2026 kwlew. Include the copyright and permission notice when redistributing kGUI in your plugin.
