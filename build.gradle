@@ -1,10 +1,15 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
+    id 'com.vanniktech.maven.publish.base' version '0.37.0' apply false
 }
 
 group = 'dev.kwlew'
-version = '0.2.0'
+version = providers.gradleProperty('releaseVersion').getOrElse('0.2.0')
+def repoUrl = 'https://github.com/kwlew/kGUI'
+// Use the license title from the same file packaged with the artifacts.
+def licenseText = providers.fileContents(layout.projectDirectory.file('LICENSE')).asText.orNull
+def licenseName = licenseText?.trim()?.readLines()?.find { it }
 
 repositories {
     mavenCentral()
@@ -19,7 +24,19 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
 }
 
-java { withSourcesJar() }
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
+    options.addBooleanOption('Xdoclint:all,-missing', true)
+}
+
+tasks.withType(Jar).configureEach {
+    from('LICENSE') { into 'META-INF' }
+}
 tasks.withType(JavaCompile).configureEach {
     options.release = 16
     options.encoding = 'UTF-8'
@@ -27,7 +44,53 @@ tasks.withType(JavaCompile).configureEach {
 test { useJUnitPlatform() }
 publishing {
     publications {
-        library(MavenPublication) { from components.java }
+        library(MavenPublication) {
+            from components.java
+            pom {
+                name = 'kGUI'
+                description = 'Embeddable inventory menus for Java Minecraft plugins on Paper.'
+                url = repoUrl
+                if (licenseName) {
+                    licenses {
+                        license {
+                            name = licenseName
+                            url = "${repoUrl}/blob/v${project.version}/LICENSE"
+                            distribution = 'repo'
+                        }
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'kwlew'
+                        name = 'kwlew'
+                        url = 'https://github.com/kwlew'
+                    }
+                }
+                scm {
+                    url = repoUrl
+                    connection = "scm:git:${repoUrl}.git"
+                    developerConnection = 'scm:git:ssh://git@github.com/kwlew/kGUI.git'
+                }
+            }
+        }
     }
 }
 
+// Keep local builds and Maven Local independent of signing credentials.
+if (providers.gradleProperty('centralRelease').isPresent()) {
+    if (!licenseName || !file('LICENSE').isFile()) {
+        throw new GradleException('Add a LICENSE with its title on the first line before staging.')
+    }
+    if (!providers.gradleProperty('releaseVersion').isPresent() || !(version ==~ /[0-9]+[.][0-9]+[.][0-9]+/)) {
+        throw new GradleException('Specify -PreleaseVersion=X.Y.Z for Maven Central.')
+    }
+    apply plugin: 'com.vanniktech.maven.publish.base'
+    mavenPublishing {
+        coordinates(project.group.toString(), project.name, project.version.toString())
+        publishToMavenCentral(false)
+        signAllPublications()
+    }
+    if (!providers.gradleProperty('signingInMemoryKey').isPresent()) {
+        signing.useGpgCmd()
+    }
+}

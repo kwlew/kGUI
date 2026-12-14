@@ -4,7 +4,7 @@ Embed read-only chest menus in a Java Paper plugin. One listener handles every m
 
 ## Add kGUI to a plugin
 
-Build with JDK 25 and `./gradlew clean build publishToMavenLocal`. This produces `build/libs/kgui-0.2.0.jar` and a sources JAR, and publishes `dev.kwlew:kgui:0.2.0` to your local Maven repository. Keep Paper API compile-only in your host project.
+Build with JDK 25 and `./gradlew clean build publishToMavenLocal`. This produces `build/libs/kgui-0.2.0.jar` and matching sources and Javadoc JARs, and publishes `dev.kwlew:kgui:0.2.0` to your local Maven repository. Keep Paper API compile-only in your host project.
 
 **Gradle with Shadow** (Groovy)
 
@@ -20,7 +20,10 @@ Use your own package in the relocation and deploy the shaded host JAR. For a fil
 
 ```groovy
 tasks.named('jar') {
-    from(zipTree('libs/kgui-0.2.0.jar')) { include 'dev/kwlew/kgui/**' }
+    from(zipTree('libs/kgui-0.2.0.jar')) {
+        include 'dev/kwlew/kgui/**', 'META-INF/LICENSE'
+        rename 'LICENSE', 'LICENSE-kgui'
+    }
 }
 ```
 
@@ -115,3 +118,12 @@ Run `./gradlew test` for layout and session tests. To repeat the binary check wi
 ```sh
 java -cp "$PAPER_CP" tools/CheckLinks.java build/libs/kgui-0.2.0.jar
 ```
+
+
+## Releasing kGUI
+
+See [PUBLISHING.md](PUBLISHING.md) for Maven Central setup, local GPG signing, tag-based GitHub Actions releases and final approval.
+
+## License
+
+kGUI is distributed under the [MIT License](LICENSE). When bundling kGUI in your plugin, include its copyright and permission notice.

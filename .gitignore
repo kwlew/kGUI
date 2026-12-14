@@ -2,3 +2,11 @@
 build/
 .idea/
 *.iml
+
+# Local release credentials and private key exports
+/gradle.properties
+.env
+.env.*
+*.asc
+*.gpg
+*.key
